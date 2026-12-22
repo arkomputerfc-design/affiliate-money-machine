@@ -27,10 +27,12 @@ function photo(ctx, img, scale) {
   ctx.drawImage(img, (W - w) / 2, (H - h) / 2, w, h);
 }
 
-export default function VideoMaker() {
+export default function VideoMaker({ initial }) {
   const canvas = useRef(null);
   const [files, setFiles] = useState([]);
-  const [captions, setCaptions] = useState(["", "", "", "", ""]);
+  const [captions, setCaptions] = useState(initial ?? ["", "", "", "", ""]);
+  const seed = (initial ?? []).join("|");
+  useEffect(() => { if (initial) setCaptions(initial.map((c) => String(c).slice(0, 60))); }, [seed]);
   const [video, setVideo] = useState(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
