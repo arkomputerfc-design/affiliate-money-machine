@@ -37,3 +37,11 @@ button.ghost { margin: 0; background: transparent; color: var(--text); border: 1
   nav button { white-space: nowrap; }
   .email { display: none; }
 }
+.layout { max-width: 1320px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0 14px; align-items: end; }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { padding: 10px 8px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+td:first-child { min-width: 200px; }
+.row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 190px; }
+.row button { margin: 0; padding: 6px 9px; font-size: 12px; }
