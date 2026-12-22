@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { supabase } from "./lib/supabase";
+import ContentFactory from "./ContentFactory.jsx";
 import VideoMaker from "./VideoMaker.jsx";
 
 const rp = (n) => "Rp" + Math.round(Number(n) || 0).toLocaleString("id-ID");
@@ -95,6 +96,8 @@ export default function Dashboard() {
         Tervalidasi: <strong>{rp(sum("validated_amount"))}</strong>
       </div>
       {note && <p className="message" role="status">{note}</p>}
+
+      <ContentFactory products={products} onPosted={load} />
 
       <VideoMaker />
 
