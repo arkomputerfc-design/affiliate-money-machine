@@ -16,3 +16,5 @@ button:disabled { opacity: .6; cursor: wait; }
 .message { color: #9bd4aa; }
 code { color: #b9ddff; }select { width: 100%; padding: 12px 14px; color: #f4f7fb; background: #0b1422; border: 1px solid #34445a; border-radius: 10px; }
 label input, label select { display: block; margin-top: 7px; }
+textarea { display: block; width: 100%; margin-top: 7px; padding: 12px 14px; font: inherit; color: #f4f7fb; background: #0b1422; border: 1px solid #34445a; border-radius: 10px; }
+a { color: #83c2ff; }
