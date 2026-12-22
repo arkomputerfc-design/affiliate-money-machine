@@ -33,37 +33,47 @@ export default function App() {
     setMessage(error ? error.message : "Anda sudah keluar.");
   }
 
-  if (!isSupabaseConfigured) {
+  const [theme, setTheme] = useState(() => {
+    try { return localStorage.getItem("theme") || "dark"; } catch { return "dark"; }
+  });
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try { localStorage.setItem("theme", theme); } catch { /* penyimpanan diblokir */ }
+  }, [theme]);
+
+  const toggle = (
+    <button type="button" className="ghost" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
+      {theme === "dark" ? "☀️ Light" : "🌙 Dark"}
+    </button>
+  );
+
+  if (session) {
     return (
-      <main className="shell">
-        <section className="panel">
-          <p className="eyebrow">FASE 2 · OPERASIONAL</p>
-          <h1>Affiliate Money Machine</h1>
-          <p>Hubungkan proyek ini ke Supabase untuk mulai menggunakan dashboard.</p>
-          <div className="notice">Salin <code>.env.example</code> menjadi <code>.env</code>, lalu isi URL dan publishable/anon key dari Supabase.</div>
-        </section>
-      </main>
+      <div className="app">
+        <header className="topbar">
+          <strong>Affiliate Money Machine</strong>
+          <div className="actions">
+            <span className="muted email">{session.user.email}</span>
+            {toggle}
+            <button type="button" className="ghost" onClick={signOut}>Keluar</button>
+          </div>
+        </header>
+        <Dashboard />
+      </div>
     );
   }
 
   return (
-    <main className="shell">
-      <section className="panel">
-        <p className="eyebrow">FASE 2 · OPERASIONAL</p>
+    <main className="login">
+      <section className="card">
+        {toggle}
         <h1>Affiliate Money Machine</h1>
-        <p className="muted">Dashboard pribadi untuk riset produk, konten, kampanye, dan komisi Shopee + TikTok.</p>
-        {session ? (
-          <>
-            <div className="notice">Terautentikasi sebagai <strong>{session.user.email}</strong>.</div>
-            <Dashboard />
-            <button onClick={signOut}>Keluar</button>
-          </>
+        {!isSupabaseConfigured ? (
+          <p>Isi URL dan publishable key Supabase di environment variables.</p>
         ) : (
           <form onSubmit={signIn}>
-            <label>Email akun Supabase</label>
-            <input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />
-            <label>Password</label>
-            <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+            <label>Email<input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
+            <label>Password<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
             <button disabled={busy}>{busy ? "Memproses..." : "Masuk"}</button>
           </form>
         )}
