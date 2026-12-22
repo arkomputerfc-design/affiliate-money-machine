@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { isSupabaseConfigured, supabase } from "./lib/supabase";
+import Dashboard from "./Dashboard.jsx";
 
 export default function App() {
   const [session, setSession] = useState(null);
@@ -36,7 +37,7 @@ export default function App() {
     return (
       <main className="shell">
         <section className="panel">
-          <p className="eyebrow">FASE 1 · FOUNDATION</p>
+          <p className="eyebrow">FASE 2 · OPERASIONAL</p>
           <h1>Affiliate Money Machine</h1>
           <p>Hubungkan proyek ini ke Supabase untuk mulai menggunakan dashboard.</p>
           <div className="notice">Salin <code>.env.example</code> menjadi <code>.env</code>, lalu isi URL dan publishable/anon key dari Supabase.</div>
@@ -48,13 +49,13 @@ export default function App() {
   return (
     <main className="shell">
       <section className="panel">
-        <p className="eyebrow">FASE 1 · FOUNDATION</p>
+        <p className="eyebrow">FASE 2 · OPERASIONAL</p>
         <h1>Affiliate Money Machine</h1>
         <p className="muted">Dashboard pribadi untuk riset produk, konten, kampanye, dan komisi Shopee + TikTok.</p>
         {session ? (
           <>
             <div className="notice">Terautentikasi sebagai <strong>{session.user.email}</strong>.</div>
-            <p className="muted">Fondasi koneksi Supabase aktif. Modul produk dan kampanye akan dibangun pada fase berikutnya.</p>
+            <Dashboard />
             <button onClick={signOut}>Keluar</button>
           </>
         ) : (

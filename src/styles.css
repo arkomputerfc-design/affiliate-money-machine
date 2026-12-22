@@ -14,4 +14,5 @@ input:focus { border-color: #68aef5; }
 button { margin-top: 18px; padding: 12px 18px; color: #081321; background: #83c2ff; border: 0; border-radius: 10px; font-weight: 800; cursor: pointer; }
 button:disabled { opacity: .6; cursor: wait; }
 .message { color: #9bd4aa; }
-code { color: #b9ddff; }
+code { color: #b9ddff; }select { width: 100%; padding: 12px 14px; color: #f4f7fb; background: #0b1422; border: 1px solid #34445a; border-radius: 10px; }
+label input, label select { display: block; margin-top: 7px; }
