@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { supabase } from "./lib/supabase";
+import Studio from "./Studio.jsx";
 import Trend from "./Trend.jsx";
 import ProductHunter from "./ProductHunter.jsx";
 import ContentFactory from "./ContentFactory.jsx";
@@ -7,7 +8,7 @@ import VideoMaker from "./VideoMaker.jsx";
 
 const rp = (n) => "Rp" + Math.round(Number(n) || 0).toLocaleString("id-ID");
 const today = () => new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD lokal
-const MENU = [["ringkasan", "📊 Ringkasan"], ["tren", "📈 Tren"], ["produk", "📦 Produk"], ["konten", "✍️ Konten"], ["video", "🎬 Video"], ["komisi", "💰 Komisi"]];
+const MENU = [["studio", "🚀 Studio"], ["ringkasan", "📊 Ringkasan"], ["tren", "📈 Tren"], ["produk", "📦 Produk"], ["konten", "✍️ Konten"], ["video", "🎬 Video"], ["komisi", "💰 Komisi"]];
 
 export default function Dashboard() {
   const [products, setProducts] = useState([]);
@@ -16,7 +17,7 @@ export default function Dashboard() {
   const [komisi, setKomisi] = useState({ platform: "shopee", amount: "", status: "estimated" });
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState("ringkasan");
+  const [tab, setTab] = useState("studio");
 
   async function load() {
     const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString();
@@ -90,6 +91,10 @@ export default function Dashboard() {
       <main>
         <h1>{MENU.find(([id]) => id === tab)[1]}</h1>
         {note && <p className="message" role="status">{note}</p>}
+
+        <section hidden={tab !== "studio"}>
+          <Studio products={products} onPosted={load} />
+        </section>
 
         <section hidden={tab !== "ringkasan"}>
           <div className="stats">
