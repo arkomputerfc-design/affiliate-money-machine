@@ -4,7 +4,8 @@ import { score } from "./ProductHunter.jsx";
 import VideoMaker from "./VideoMaker.jsx";
 
 const template = (title) => {
-  const nama = title.split(/\s+/).slice(0, 4).join(" ");
+  const nama = title.replace(/^tidak dikirim secara terpisah\s*-\s*|\[[^\]]*\]|\([^)]*\)/gi, "")
+    .trim().split(/\s+/).slice(0, 4).join(" ");
   return { hook: `Lagi cari ${nama}?`.slice(0, 60), teks2: "Cek detailnya dulu", teks3: "Link ada di bawah",
     naskah: `1. Tunjukkan masalah atau kebutuhan.\n2. Perlihatkan ${nama} dari dekat.\n3. Demo cara pakai, lalu ajak cek link.`,
     caption: `${title}\nCek harga terbaru lewat link. #affiliate` };
@@ -33,7 +34,9 @@ export default function Studio({ products, onPosted }) {
         headers: { "content-type": "application/json", authorization: `Bearer ${data.session.access_token}` },
         body: JSON.stringify({ title: product.title, facts }),
       });
-      const body = await res.json();
+      const body = await res.json().catch(() => {
+        throw new Error(`server membalas ${res.status}, cek Logs di Vercel`);
+      });
       if (!res.ok) throw new Error(body.error);
       setDraft({ ...template(product.title), ...body });
       setNote("Naskah dari AI siap. Baca dan betulkan dulu.");
