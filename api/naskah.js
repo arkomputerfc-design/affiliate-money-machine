@@ -1,8 +1,20 @@
 // Server Vercel: kunci Gemini tidak pernah dikirim ke browser
 export default async function handler(req, res) {
+  try {
+    return await buatNaskah(req, res);
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({ error: `Server: ${error.message} ${error.cause?.message || ""}` });
+  }
+}
+
+async function buatNaskah(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "Gunakan POST." });
-  const auth = await fetch(`${process.env.VITE_SUPABASE_URL}/auth/v1/user`, {
-    headers: { apikey: process.env.VITE_SUPABASE_ANON_KEY, authorization: req.headers.authorization || "" },
+  const url = (process.env.VITE_SUPABASE_URL || "").trim().replace(/\/+$/, "");
+  const anon = (process.env.VITE_SUPABASE_ANON_KEY || "").trim();
+  if (!url || !anon) return res.status(500).json({ error: "Variabel Supabase tidak terbaca di server Vercel." });
+  const auth = await fetch(`${url}/auth/v1/user`, {
+    headers: { apikey: anon, authorization: req.headers.authorization || "" },
   });
   if (!auth.ok) return res.status(401).json({ error: "Silakan login ulang." });
   const { title = "", facts = "" } = req.body || {};
