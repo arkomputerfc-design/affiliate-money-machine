@@ -7,15 +7,31 @@ const empty = Object.fromEntries(COLS.map((c) => [c, c === "platform" ? "shopee"
 const digits = (v) => Number(String(v).replace(/\D/g, ""));
 const decimal = (v) => Number(String(v).replace(",", ".").replace("%", ""));
 
+// Angka Shopee: "81,3RB" -> 81300, "2RB+" -> 2000, "1,2JT" -> 1200000
+const singkat = (v = "") => {
+  const unit = /JT/i.test(v) ? 1e6 : /RB/i.test(v) ? 1e3 : 1;
+  const n = v.replace(/[^\d.,]/g, "").replace(/\./g, "").replace(",", ".");
+  return n === "" ? "" : Math.round(Number(n) * unit);
+};
+
+// Ubah baris CSV "Buat Link Massal" Shopee ke format aplikasi
+export const fromShopee = (r) => !r["nama produk"] ? r : {
+  nama: r["nama produk"], platform: "shopee", link: r["link komisi ekstra"],
+  harga: String(singkat(r.harga)), komisi: r["komisi hingga"], komisiRp: digits(r.komisi),
+  terjual: String(singkat(r.penjualan)), folder: "Shopee " + new Date().toLocaleDateString("id-ID"),
+};
+
 // Skor 0-100: komisi per item (40), jumlah terjual (35), rating (25)
-const score = (p) => Math.round(
-  Math.min((p.commission_estimate || 0) / 10000, 1) * 40 +
-  Math.min(Math.log10((p.sold || 0) + 1) / 4, 1) * 35 +
-  Math.min(Math.max((p.rating || 0) - 4, 0), 1) * 25);
+// Tanpa rating (file Shopee tidak memuatnya), skor dihitung dari 75 poin lalu diskalakan
+export const score = (p) => {
+  const dasar = Math.min((p.commission_estimate || 0) / 10000, 1) * 40 +
+    Math.min(Math.log10((p.sold || 0) + 1) / 4, 1) * 35;
+  return Math.round(p.rating == null ? (dasar / 75) * 100 : dasar + Math.min(Math.max(p.rating - 4, 0), 1) * 25);
+};
 
 const SORTS = { "Skor tertinggi": score, "Komisi per item": (p) => p.commission_estimate || 0, "Paling laris": (p) => p.sold || 0 };
 
-function parseCsv(text) {
+export function parseCsv(text) {
   const sep = text.split("\n")[0].includes(";") ? ";" : ",";
   const rows = [[""]];
   let quoted = false;
@@ -35,10 +51,10 @@ function parseCsv(text) {
   return body.map((r) => Object.fromEntries(keys.map((k, i) => [k, (r[i] || "").trim()])));
 }
 
-async function saveProduct(f, id) {
+export async function saveProduct(f, id) {
   const price = digits(f.harga), rate = decimal(f.komisi);
   const row = {
-    title: f.nama, price, commission_rate: rate, commission_estimate: Math.round((price * rate) / 100),
+    title: f.nama, price, commission_rate: rate, commission_estimate: f.komisiRp ?? Math.round((price * rate) / 100),
     sold: f.terjual === "" ? null : digits(f.terjual), rating: f.rating === "" ? null : decimal(f.rating),
     category: f.folder || null, status: "selected",
   };
@@ -82,12 +98,14 @@ export default function ProductHunter({ products, onChange, onCopy, onPosted }) 
     setBusy(true);
     const rows = parseCsv(await file.text());
     const links = new Set(products.map((p) => p.affiliate_links[0]?.tracking_url));
+    const names = new Set(products.map((p) => p.title));
     let ok = 0, skipped = 0, last = "";
     for (const r of rows) {
-      const f = { ...empty, ...r, platform: (r.platform || "shopee").toLowerCase() };
-      if (!f.nama || !f.link?.startsWith("http") || links.has(f.link)) { skipped++; continue; }
+      const row = fromShopee(r);
+      const f = { ...empty, ...row, platform: (row.platform || "shopee").toLowerCase() };
+      if (!f.nama || !f.link?.startsWith("http") || links.has(f.link) || names.has(f.nama)) { skipped++; continue; }
       const error = await saveProduct(f);
-      if (error) { skipped++; last = error.message; } else { ok++; links.add(f.link); }
+      if (error) { skipped++; last = error.message; } else { ok++; links.add(f.link); names.add(f.nama); }
     }
     setNote(`${ok} produk masuk, ${skipped} dilewati. ${last}`);
     await onChange();
