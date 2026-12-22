@@ -1,162 +1,201 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { supabase } from "./lib/supabase";
 
-const empty = { id: null, productId: "", hook: "", script: "", caption: "" };
-const CHECKS = ["Harga masih benar", "Link membuka produk yang tepat", "Klaim jujur dan bisa dibuktikan", "Foto/video boleh dipakai"];
+const rp = (n) => "Rp" + Math.round(Number(n) || 0).toLocaleString("id-ID");
+const COLS = ["nama", "platform", "link", "harga", "komisi", "terjual", "rating", "folder"];
+const empty = Object.fromEntries(COLS.map((c) => [c, c === "platform" ? "shopee" : ""]));
+const digits = (v) => Number(String(v).replace(/\D/g, ""));
+const decimal = (v) => Number(String(v).replace(",", ".").replace("%", ""));
 
-const STYLES = {
-  "Problem → Solusi": "Buka dengan masalah yang sering dialami, lalu tunjukkan bagaimana produk membantu.",
-  "Cerita pengalaman": "Ceritakan secara urut: situasi, mencoba produk, hasilnya.",
-  "Review jujur": "Sebutkan kelebihan, kekurangan, dan cocok untuk siapa.",
-  "3 alasan": "Berikan tiga alasan singkat untuk mempertimbangkan produk ini.",
-  "Demo cara pakai": "Tunjukkan langkah pemakaian per adegan.",
+// Angka Shopee: "81,3RB" -> 81300, "2RB+" -> 2000, "1,2JT" -> 1200000
+const singkat = (v = "") => {
+  const unit = /JT/i.test(v) ? 1e6 : /RB/i.test(v) ? 1e3 : 1;
+  const n = v.replace(/[^\d.,]/g, "").replace(/\./g, "").replace(",", ".");
+  return n === "" ? "" : Math.round(Number(n) * unit);
 };
 
-export default function ContentFactory({ products, onPosted }) {
-  const [ideas, setIdeas] = useState([]);
+// Ubah baris CSV "Buat Link Massal" Shopee ke format aplikasi
+const fromShopee = (r) => !r["nama produk"] ? r : {
+  nama: r["nama produk"], platform: "shopee", link: r["link komisi ekstra"],
+  harga: String(singkat(r.harga)), komisi: r["komisi hingga"], komisiRp: digits(r.komisi),
+  terjual: String(singkat(r.penjualan)), folder: "Shopee " + new Date().toLocaleDateString("id-ID"),
+};
+
+// Skor 0-100: komisi per item (40), jumlah terjual (35), rating (25)
+// Tanpa rating (file Shopee tidak memuatnya), skor dihitung dari 75 poin lalu diskalakan
+const score = (p) => {
+  const dasar = Math.min((p.commission_estimate || 0) / 10000, 1) * 40 +
+    Math.min(Math.log10((p.sold || 0) + 1) / 4, 1) * 35;
+  return Math.round(p.rating == null ? (dasar / 75) * 100 : dasar + Math.min(Math.max(p.rating - 4, 0), 1) * 25);
+};
+
+const SORTS = { "Skor tertinggi": score, "Komisi per item": (p) => p.commission_estimate || 0, "Paling laris": (p) => p.sold || 0 };
+
+function parseCsv(text) {
+  const sep = text.split("\n")[0].includes(";") ? ";" : ",";
+  const rows = [[""]];
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i], row = rows.at(-1);
+    if (quoted) {
+      if (c !== '"') row[row.length - 1] += c;
+      else if (text[i + 1] === '"') { row[row.length - 1] += '"'; i++; }
+      else quoted = false;
+    } else if (c === '"') quoted = true;
+    else if (c === sep) row.push("");
+    else if (c === "\n") rows.push([""]);
+    else if (c !== "\r") row[row.length - 1] += c;
+  }
+  const [head, ...body] = rows.filter((r) => r.some((v) => v.trim()));
+  const keys = head.map((h) => h.replace("\uFEFF", "").trim().toLowerCase());
+  return body.map((r) => Object.fromEntries(keys.map((k, i) => [k, (r[i] || "").trim()])));
+}
+
+async function saveProduct(f, id) {
+  const price = digits(f.harga), rate = decimal(f.komisi);
+  const row = {
+    title: f.nama, price, commission_rate: rate, commission_estimate: f.komisiRp ?? Math.round((price * rate) / 100),
+    sold: f.terjual === "" ? null : digits(f.terjual), rating: f.rating === "" ? null : decimal(f.rating),
+    category: f.folder || null, status: "selected",
+  };
+  const res = await (id ? supabase.from("products").update(row).eq("id", id) : supabase.from("products").insert(row)).select("id").single();
+  if (res.error) return res.error;
+  const link = { platform: f.platform === "tiktok" ? "tiktok" : "shopee", tracking_url: f.link };
+  const saved = id
+    ? await supabase.from("affiliate_links").update(link).eq("product_id", id)
+    : await supabase.from("affiliate_links").insert({ ...link, product_id: res.data.id });
+  if (saved.error && !id) await supabase.from("products").delete().eq("id", res.data.id);
+  return saved.error;
+}
+
+export default function ProductHunter({ products, onChange, onCopy, onPosted }) {
   const [form, setForm] = useState(empty);
-  const [checked, setChecked] = useState({});
+  const [editId, setEditId] = useState(null);
+  const [query, setQuery] = useState("");
+  const [folder, setFolder] = useState("");
+  const [sort, setSort] = useState("Skor tertinggi");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
-  const [style, setStyle] = useState(Object.keys(STYLES)[0]);
-  const [facts, setFacts] = useState("");
 
-  async function load() {
-    const { data, error } = await supabase.from("content_ideas").select("*")
-      .in("status", ["draft", "approved"]).order("created_at", { ascending: false });
-    if (error) setNote(error.message);
-    else setIdeas(data);
-  }
-  useEffect(() => { load(); }, []);
+  const folders = [...new Set(products.map((p) => p.category).filter(Boolean))];
+  const shown = products
+    .filter((p) => (!folder || p.category === folder) && p.title.toLowerCase().includes(query.toLowerCase()))
+    .sort((a, b) => SORTS[sort](b) - SORTS[sort](a));
 
-  const product = (id) => products.find((p) => p.id === id);
-  const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
-
-  async function copy(value, success) {
-    try {
-      await navigator.clipboard.writeText(value);
-      setNote(success);
-    } catch {
-      setNote("Gagal menyalin. Izinkan akses clipboard.");
-    }
-  }
-
-  function copyPrompt() {
-    const p = product(form.productId);
-    if (!p) return setNote("Pilih produk dulu.");
-    copy(`Buat 3 variasi konten video pendek 15-30 detik dalam bahasa Indonesia santai untuk produk "${p.title}" (harga sekitar Rp${Number(p.price).toLocaleString("id-ID")}).
-Gaya: ${style}. ${STYLES[style]}
-Fakta dan pengalaman saya: ${facts.trim() || "belum ada. Jangan menulis seolah-olah saya sudah memakai produk ini; jangan pakai gaya cerita pengalaman pribadi."}
-Tiap variasi berisi: HOOK (maksimal 8 kata), NASKAH per adegan, CAPTION dengan CTA dan tagar #affiliate.
-Jangan mengarang fitur, testimoni, diskon, atau klaim yang tidak saya berikan.`, "Prompt disalin. Tempel ke chatbot AI, lalu salin hasil terbaik ke sini.");
-  }
-
-  async function run(action, success) {
-    setBusy(true);
-    const { error } = await action();
-    setNote(error ? error.message : success);
-    await load();
-    setBusy(false);
-    return !error;
-  }
-
-  async function save(e) {
+  async function submit(e) {
     e.preventDefault();
-    const row = {
-      product_id: form.productId,
-      platform: product(form.productId)?.affiliate_links[0]?.platform ?? "both",
-      content_type: "short_video",
-      hook: form.hook, script: form.script, caption: form.caption,
-      status: "draft", // setiap perubahan harus disetujui ulang
-    };
-    const ok = await run(() => form.id
-      ? supabase.from("content_ideas").update(row).eq("id", form.id)
-      : supabase.from("content_ideas").insert(row), "Draf disimpan.");
-    if (ok) {
-      setChecked({ ...checked, [form.id]: [] });
-      setForm(empty);
+    setBusy(true);
+    const error = await saveProduct(form, editId);
+    setNote(error ? error.message : "Produk disimpan.");
+    if (!error) { setForm(empty); setEditId(null); await onChange(); }
+    setBusy(false);
+  }
+
+  async function importCsv(e) {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    setBusy(true);
+    const rows = parseCsv(await file.text());
+    const links = new Set(products.map((p) => p.affiliate_links[0]?.tracking_url));
+    const names = new Set(products.map((p) => p.title));
+    let ok = 0, skipped = 0, last = "";
+    for (const r of rows) {
+      const row = fromShopee(r);
+      const f = { ...empty, ...row, platform: (row.platform || "shopee").toLowerCase() };
+      if (!f.nama || !f.link?.startsWith("http") || links.has(f.link) || names.has(f.nama)) { skipped++; continue; }
+      const error = await saveProduct(f);
+      if (error) { skipped++; last = error.message; } else { ok++; links.add(f.link); names.add(f.nama); }
     }
+    setNote(`${ok} produk masuk, ${skipped} dilewati. ${last}`);
+    await onChange();
+    setBusy(false);
   }
 
-  const setStatus = (id, status, message) =>
-    run(() => supabase.from("content_ideas").update({ status }).eq("id", id), message);
-
-  async function posted(idea) {
-    const ok = await run(async () => {
-      const log = await supabase.from("publication_logs").insert({
-        platform: idea.platform === "both" ? "shopee" : idea.platform, status: "published",
-        published_at: new Date().toISOString(), notes: idea.hook,
-      });
-      if (log.error) return log;
-      return supabase.from("content_ideas").update({ status: "used" }).eq("id", idea.id);
-    }, "Posting dicatat.");
-    if (ok) onPosted();
+  function exportCsv() {
+    const cell = (v) => `"${String(v ?? "").replace(/^[=+\-@]/, "'$&").replaceAll('"', '""')}"`;
+    const rows = shown.map((p) => [p.title, p.affiliate_links[0]?.platform, p.affiliate_links[0]?.tracking_url,
+      p.price, p.commission_rate, p.sold, p.rating, p.category].map(cell).join(";"));
+    const url = URL.createObjectURL(new Blob(["\uFEFF" + [COLS.join(";"), ...rows].join("\n")], { type: "text/csv" }));
+    Object.assign(document.createElement("a"), { href: url, download: "produk.csv" }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  const toggle = (id, n) => {
-    const list = checked[id] ?? [];
-    setChecked({ ...checked, [id]: list.includes(n) ? list.filter((x) => x !== n) : [...list, n] });
-  };
+  function edit(p) {
+    const l = p.affiliate_links[0];
+    setForm({ nama: p.title, platform: l?.platform ?? "shopee", link: l?.tracking_url ?? "", harga: String(p.price ?? ""),
+      komisi: String(p.commission_rate ?? ""), terjual: String(p.sold ?? ""), rating: String(p.rating ?? ""), folder: p.category ?? "" });
+    setEditId(p.id);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  async function archive(p) {
+    const { error } = await supabase.from("products").update({ status: "archived" }).eq("id", p.id);
+    setNote(error ? error.message : "Produk diarsipkan.");
+    await onChange();
+  }
+
+  const field = (key, label, props) => (
+    <label>{label}<input value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} {...props} /></label>
+  );
 
   return (
     <>
-      <h2>Content Factory</h2>
       {note && <p className="message" role="status">{note}</p>}
-      <form onSubmit={save}>
-        <label>Produk
-          <select value={form.productId} onChange={set("productId")} required>
-            <option value="">Pilih produk</option>
-            {products.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
-          </select>
-        </label>
-        <label>Gaya naskah
-          <select value={style} onChange={(e) => setStyle(e.target.value)}>
-            {Object.keys(STYLES).map((name) => <option key={name}>{name}</option>)}
-          </select>
-        </label>
-        <label>Fakta dan pengalaman Anda
-          <textarea rows="3" value={facts} onChange={(e) => setFacts(e.target.value)} placeholder="Contoh: sudah dipakai 1 minggu, ringan, tapi kabelnya pendek" />
-        </label>
-        <button type="button" onClick={copyPrompt}>Salin prompt AI</button>
-        <label>Hook<input value={form.hook} onChange={set("hook")} required /></label>
-        <label>Naskah<textarea rows="5" value={form.script} onChange={set("script")} required /></label>
-        <label>Caption<textarea rows="3" value={form.caption} onChange={set("caption")} required /></label>
-        <button disabled={busy}>{form.id ? "Simpan perubahan" : "Simpan draf"}</button>
+      <form className="card grid" onSubmit={submit}>
+        {field("nama", "Nama produk", { required: true })}
+        <label>Platform<select value={form.platform} onChange={(e) => setForm({ ...form, platform: e.target.value })}>
+          <option value="shopee">Shopee</option><option value="tiktok">TikTok</option></select></label>
+        {field("link", "Link affiliate", { type: "url", required: true })}
+        {field("harga", "Harga (Rp)", { inputMode: "numeric", required: true })}
+        {field("komisi", "Komisi (%)", { type: "number", min: 0, max: 100, step: "0.01", required: true })}
+        {field("terjual", "Terjual", { inputMode: "numeric" })}
+        {field("rating", "Rating (0-5)", { type: "number", min: 0, max: 5, step: "0.1" })}
+        {field("folder", "Folder", { list: "folders" })}
+        <datalist id="folders">{folders.map((f) => <option key={f} value={f} />)}</datalist>
+        <div><button disabled={busy}>{editId ? "Simpan perubahan" : "Tambah produk"}</button>{" "}
+          {editId && <button type="button" onClick={() => { setEditId(null); setForm(empty); }}>Batal</button>}</div>
       </form>
 
-      <h2>Approval Center</h2>
-      {ideas.length === 0 && <p className="muted">Belum ada konten.</p>}
-      {ideas.map((idea) => {
-        const p = product(idea.product_id);
-        const link = p?.affiliate_links[0]?.tracking_url;
-        return (
-          <div className="notice" key={idea.id}>
-            <strong>{idea.status === "approved" ? "DISETUJUI" : "DRAF"} · {idea.hook}</strong>
-            <p className="muted">{p?.title ?? "Produk tidak tersedia"} {link && <a href={link} target="_blank" rel="noreferrer">cek link</a>}</p>
-            <p style={{ whiteSpace: "pre-wrap" }}>{idea.script}{"\n\n"}{idea.caption}</p>
-            {idea.status === "draft" ? (
-              <>
-                {CHECKS.map((c, n) => (
-                  <label key={c}><input type="checkbox" style={{ width: "auto", display: "inline", marginRight: 8 }}
-                    checked={(checked[idea.id] ?? []).includes(n)} onChange={() => toggle(idea.id, n)} />{c}</label>
-                ))}
-                <button disabled={busy || (checked[idea.id]?.length ?? 0) < CHECKS.length}
-                  onClick={() => setStatus(idea.id, "approved", "Konten disetujui.")}>Setujui</button>{" "}
-              </>
-            ) : (
-              <>
-                <button onClick={() => copy(`${idea.caption}\n${link ?? ""}`, "Caption disalin.")}>Salin caption</button>{" "}
-                <button disabled={busy} onClick={() => posted(idea)}>Sudah posting</button>{" "}
-              </>
-            )}
-            <button onClick={() => {
-              setForm({ id: idea.id, productId: idea.product_id ?? "", hook: idea.hook ?? "", script: idea.script ?? "", caption: idea.caption ?? "" });
-              setNote("Ubah di formulir Content Factory, lalu simpan.");
-            }}>Edit</button>{" "}
-            <button disabled={busy} onClick={() => setStatus(idea.id, "rejected", "Konten ditolak.")}>Tolak</button>
-          </div>
-        );
-      })}
+      <div className="card">
+        <div className="grid">
+          <label>Cari<input value={query} onChange={(e) => setQuery(e.target.value)} /></label>
+          <label>Folder<select value={folder} onChange={(e) => setFolder(e.target.value)}>
+            <option value="">Semua</option>{folders.map((f) => <option key={f}>{f}</option>)}</select></label>
+          <label>Urutkan<select value={sort} onChange={(e) => setSort(e.target.value)}>
+            {Object.keys(SORTS).map((s) => <option key={s}>{s}</option>)}</select></label>
+          <label>Impor CSV<input type="file" accept=".csv" disabled={busy} onChange={importCsv} /></label>
+        </div>
+        <button type="button" onClick={exportCsv}>Ekspor CSV</button>
+        <p className="muted">{shown.length} produk. Kolom CSV: {COLS.join(", ")}</p>
+        <div className="scroll">
+          <table>
+            <thead><tr>{["Produk", "Harga", "Terjual", "Rating", "Komisi", "Skor", "Aksi"].map((h) => <th key={h}>{h}</th>)}</tr></thead>
+            <tbody>
+              {shown.map((p) => {
+                const s = score(p), link = p.affiliate_links[0];
+                return (
+                  <tr key={p.id}>
+                    <td><strong>{p.title}</strong><br /><span className="muted">{link?.platform} · {p.category || "tanpa folder"}</span></td>
+                    <td>{rp(p.price)}</td>
+                    <td>{p.sold ?? "-"}</td>
+                    <td>{p.rating ?? "-"}</td>
+                    <td>{rp(p.commission_estimate)}<br /><span className="muted">{p.commission_rate}%</span></td>
+                    <td><strong>{s}</strong><br /><span className="muted">{s >= 75 ? "Sangat potensial" : s >= 55 ? "Potensial" : "Uji dulu"}</span></td>
+                    <td className="row">
+                      {link && <a href={link.tracking_url} target="_blank" rel="noreferrer">Buka</a>}
+                      <button onClick={() => onCopy(p)}>Caption</button>
+                      <button onClick={() => onPosted(p)}>Posted</button>
+                      <button onClick={() => edit(p)}>Ubah</button>
+                      <button onClick={() => archive(p)}>Arsip</button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
     </>
   );
 }
