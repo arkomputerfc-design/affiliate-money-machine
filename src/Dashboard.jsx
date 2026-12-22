@@ -5,6 +5,7 @@ import VideoMaker from "./VideoMaker.jsx";
 
 const rp = (n) => "Rp" + Math.round(Number(n) || 0).toLocaleString("id-ID");
 const today = () => new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD lokal
+const MENU = [["ringkasan", "📊 Ringkasan"], ["produk", "📦 Produk"], ["konten", "✍️ Konten"], ["video", "🎬 Video"], ["komisi", "💰 Komisi"]];
 const emptyProduct = { title: "", platform: "shopee", url: "", price: "", rate: "" };
 
 export default function Dashboard() {
@@ -15,6 +16,7 @@ export default function Dashboard() {
   const [komisi, setKomisi] = useState({ platform: "shopee", amount: "", status: "estimated" });
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [tab, setTab] = useState("ringkasan");
 
   async function load() {
     const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString();
@@ -88,19 +90,39 @@ export default function Dashboard() {
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
   const platformOptions = <><option value="shopee">Shopee</option><option value="tiktok">TikTok</option></>;
 
+  const stats = [
+    ["Posting 7 hari", `${posts.length} / 14`],
+    ["Produk aktif", products.length],
+    ["Estimasi bulan ini", rp(sum("estimated_amount"))],
+    ["Tervalidasi", rp(sum("validated_amount"))],
+  ];
+
   return (
-    <>
-      <div className="notice">
-        Posting 7 hari terakhir: <strong>{posts.length} / 14</strong><br />
-        Estimasi komisi bulan ini: <strong>{rp(sum("estimated_amount"))}</strong><br />
-        Tervalidasi: <strong>{rp(sum("validated_amount"))}</strong>
-      </div>
-      {note && <p className="message" role="status">{note}</p>}
+    <div className="layout">
+      <nav aria-label="Menu utama">
+        {MENU.map(([id, name]) => (
+          <button key={id} type="button" className={tab === id ? "active" : ""}
+            onClick={() => { setTab(id); setNote(""); }}>{name}</button>
+        ))}
+      </nav>
+      <main>
+        <h1>{MENU.find(([id]) => id === tab)[1]}</h1>
+        {note && <p className="message" role="status">{note}</p>}
 
-      <ContentFactory products={products} onPosted={load} />
+        <section hidden={tab !== "ringkasan"}>
+          <div className="stats">
+            {stats.map(([label, value]) => (
+              <div className="card" key={label}><span className="muted">{label}</span><strong>{value}</strong></div>
+            ))}
+          </div>
+          <div className="card">
+            <h2>Alur hari ini</h2>
+            <p>1. Pilih produk. 2. Buat dan setujui konten. 3. Buat video. 4. Posting. 5. Catat komisi.</p>
+          </div>
+        </section>
 
-      <VideoMaker />
-
+        <section hidden={tab !== "produk"}>
+          <div className="card">
       <h2>Tambah produk</h2>
       <form onSubmit={addProduct}>
         <label>Nama produk<input value={form.title} onChange={set("title")} required /></label>
@@ -111,6 +133,8 @@ export default function Dashboard() {
         <button disabled={busy}>Simpan produk</button>
       </form>
 
+          </div>
+          <div className="card">
       <h2>Produk (komisi per item terbesar di atas)</h2>
       {products.length === 0 && <p className="muted">Belum ada produk.</p>}
       {products.map((p) => (
@@ -121,6 +145,20 @@ export default function Dashboard() {
         </div>
       ))}
 
+          </div>
+        </section>
+
+        <section hidden={tab !== "konten"}>
+          {products.length === 0 && (
+            <p className="notice">Belum ada produk. <button type="button" onClick={() => setTab("produk")}>Tambah produk</button></p>
+          )}
+          <div className="card"><ContentFactory products={products} onPosted={load} /></div>
+        </section>
+
+        <section hidden={tab !== "video"}><div className="card"><VideoMaker /></div></section>
+
+        <section hidden={tab !== "komisi"}>
+          <div className="card">
       <h2>Catat komisi</h2>
       <form onSubmit={addCommission}>
         <label>Platform<select value={komisi.platform} onChange={(e) => setKomisi({ ...komisi, platform: e.target.value })}>{platformOptions}</select></label>
@@ -130,6 +168,9 @@ export default function Dashboard() {
         <label>Jumlah (Rp)<input type="number" min="0" value={komisi.amount} onChange={(e) => setKomisi({ ...komisi, amount: e.target.value })} required /></label>
         <button disabled={busy}>Simpan komisi</button>
       </form>
-    </>
+          </div>
+        </section>
+      </main>
+    </div>
   );
 }
