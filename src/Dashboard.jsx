@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { supabase } from "./lib/supabase";
+import Trend from "./Trend.jsx";
 import ProductHunter from "./ProductHunter.jsx";
 import ContentFactory from "./ContentFactory.jsx";
 import VideoMaker from "./VideoMaker.jsx";
 
 const rp = (n) => "Rp" + Math.round(Number(n) || 0).toLocaleString("id-ID");
 const today = () => new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD lokal
-const MENU = [["ringkasan", "📊 Ringkasan"], ["produk", "📦 Produk"], ["konten", "✍️ Konten"], ["video", "🎬 Video"], ["komisi", "💰 Komisi"]];
+const MENU = [["ringkasan", "📊 Ringkasan"], ["tren", "📈 Tren"], ["produk", "📦 Produk"], ["konten", "✍️ Konten"], ["video", "🎬 Video"], ["komisi", "💰 Komisi"]];
 
 export default function Dashboard() {
   const [products, setProducts] = useState([]);
@@ -100,6 +101,10 @@ export default function Dashboard() {
             <h2>Alur hari ini</h2>
             <p>1. Pilih produk. 2. Buat dan setujui konten. 3. Buat video. 4. Posting. 5. Catat komisi.</p>
           </div>
+        </section>
+
+        <section hidden={tab !== "tren"}>
+          <Trend products={products} onProduce={async () => { await load(); setTab("konten"); }} />
         </section>
 
         <section hidden={tab !== "produk"}>
