@@ -1,18 +1,17 @@
 import { useEffect, useState } from "react";
 import { supabase } from "./lib/supabase";
+import ProductHunter from "./ProductHunter.jsx";
 import ContentFactory from "./ContentFactory.jsx";
 import VideoMaker from "./VideoMaker.jsx";
 
 const rp = (n) => "Rp" + Math.round(Number(n) || 0).toLocaleString("id-ID");
 const today = () => new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD lokal
 const MENU = [["ringkasan", "📊 Ringkasan"], ["produk", "📦 Produk"], ["konten", "✍️ Konten"], ["video", "🎬 Video"], ["komisi", "💰 Komisi"]];
-const emptyProduct = { title: "", platform: "shopee", url: "", price: "", rate: "" };
 
 export default function Dashboard() {
   const [products, setProducts] = useState([]);
   const [posts, setPosts] = useState([]);
   const [commissions, setCommissions] = useState([]);
-  const [form, setForm] = useState(emptyProduct);
   const [komisi, setKomisi] = useState({ platform: "shopee", amount: "", status: "estimated" });
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -43,23 +42,6 @@ export default function Dashboard() {
     return !error;
   }
 
-  async function addProduct(e) {
-    e.preventDefault();
-    const price = Number(form.price), rate = Number(form.rate);
-    const ok = await run(async () => {
-      const { data, error } = await supabase.from("products").insert({
-        title: form.title, price, commission_rate: rate,
-        commission_estimate: Math.round((price * rate) / 100), status: "selected",
-      }).select("id").single();
-      if (error) return { error };
-      const link = await supabase.from("affiliate_links")
-        .insert({ product_id: data.id, platform: form.platform, tracking_url: form.url });
-      if (link.error) await supabase.from("products").delete().eq("id", data.id);
-      return link;
-    }, "Produk disimpan.");
-    if (ok) setForm(emptyProduct);
-  }
-
   async function copyCaption(p) {
     const link = p.affiliate_links[0]?.tracking_url ?? "";
     const text = `${p.title}\nCek harga terbaru di sini: ${link}\n\n#affiliate #racun${p.affiliate_links[0]?.platform ?? ""}`;
@@ -87,7 +69,6 @@ export default function Dashboard() {
   }
 
   const sum = (key) => commissions.filter((c) => c.status !== "cancelled").reduce((t, c) => t + Number(c[key]), 0);
-  const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
   const platformOptions = <><option value="shopee">Shopee</option><option value="tiktok">TikTok</option></>;
 
   const stats = [
@@ -122,30 +103,7 @@ export default function Dashboard() {
         </section>
 
         <section hidden={tab !== "produk"}>
-          <div className="card">
-      <h2>Tambah produk</h2>
-      <form onSubmit={addProduct}>
-        <label>Nama produk<input value={form.title} onChange={set("title")} required /></label>
-        <label>Platform<select value={form.platform} onChange={set("platform")}>{platformOptions}</select></label>
-        <label>Link affiliate<input type="url" value={form.url} onChange={set("url")} required /></label>
-        <label>Harga (angka saja)<input type="number" min="0" value={form.price} onChange={set("price")} required /></label>
-        <label>Komisi (%)<input type="number" min="0" max="100" step="0.1" value={form.rate} onChange={set("rate")} required /></label>
-        <button disabled={busy}>Simpan produk</button>
-      </form>
-
-          </div>
-          <div className="card">
-      <h2>Produk (komisi per item terbesar di atas)</h2>
-      {products.length === 0 && <p className="muted">Belum ada produk.</p>}
-      {products.map((p) => (
-        <div className="notice" key={p.id}>
-          <strong>{p.title}</strong><br />{rp(p.commission_estimate)} per item<br />
-          <button onClick={() => copyCaption(p)}>Salin caption</button>{" "}
-          <button disabled={busy} onClick={() => markPosted(p)}>Sudah posting</button>
-        </div>
-      ))}
-
-          </div>
+          <ProductHunter products={products} onChange={load} onCopy={copyCaption} onPosted={markPosted} />
         </section>
 
         <section hidden={tab !== "konten"}>
