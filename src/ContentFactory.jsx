@@ -4,12 +4,22 @@ import { supabase } from "./lib/supabase";
 const empty = { id: null, productId: "", hook: "", script: "", caption: "" };
 const CHECKS = ["Harga masih benar", "Link membuka produk yang tepat", "Klaim jujur dan bisa dibuktikan", "Foto/video boleh dipakai"];
 
+const STYLES = {
+  "Problem → Solusi": "Buka dengan masalah yang sering dialami, lalu tunjukkan bagaimana produk membantu.",
+  "Cerita pengalaman": "Ceritakan secara urut: situasi, mencoba produk, hasilnya.",
+  "Review jujur": "Sebutkan kelebihan, kekurangan, dan cocok untuk siapa.",
+  "3 alasan": "Berikan tiga alasan singkat untuk mempertimbangkan produk ini.",
+  "Demo cara pakai": "Tunjukkan langkah pemakaian per adegan.",
+};
+
 export default function ContentFactory({ products, onPosted }) {
   const [ideas, setIdeas] = useState([]);
   const [form, setForm] = useState(empty);
   const [checked, setChecked] = useState({});
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [style, setStyle] = useState(Object.keys(STYLES)[0]);
+  const [facts, setFacts] = useState("");
 
   async function load() {
     const { data, error } = await supabase.from("content_ideas").select("*")
@@ -35,6 +45,8 @@ export default function ContentFactory({ products, onPosted }) {
     const p = product(form.productId);
     if (!p) return setNote("Pilih produk dulu.");
     copy(`Buat 3 variasi konten video pendek 15-30 detik dalam bahasa Indonesia santai untuk produk "${p.title}" (harga sekitar Rp${Number(p.price).toLocaleString("id-ID")}).
+Gaya: ${style}. ${STYLES[style]}
+Fakta dan pengalaman saya: ${facts.trim() || "belum ada. Jangan menulis seolah-olah saya sudah memakai produk ini; jangan pakai gaya cerita pengalaman pribadi."}
 Tiap variasi berisi: HOOK (maksimal 8 kata), NASKAH per adegan, CAPTION dengan CTA dan tagar #affiliate.
 Jangan mengarang fitur, testimoni, diskon, atau klaim yang tidak saya berikan.`, "Prompt disalin. Tempel ke chatbot AI, lalu salin hasil terbaik ke sini.");
   }
@@ -96,6 +108,14 @@ Jangan mengarang fitur, testimoni, diskon, atau klaim yang tidak saya berikan.`,
             <option value="">Pilih produk</option>
             {products.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
           </select>
+        </label>
+        <label>Gaya naskah
+          <select value={style} onChange={(e) => setStyle(e.target.value)}>
+            {Object.keys(STYLES).map((name) => <option key={name}>{name}</option>)}
+          </select>
+        </label>
+        <label>Fakta dan pengalaman Anda
+          <textarea rows="3" value={facts} onChange={(e) => setFacts(e.target.value)} placeholder="Contoh: sudah dipakai 1 minggu, ringan, tapi kabelnya pendek" />
         </label>
         <button type="button" onClick={copyPrompt}>Salin prompt AI</button>
         <label>Hook<input value={form.hook} onChange={set("hook")} required /></label>
